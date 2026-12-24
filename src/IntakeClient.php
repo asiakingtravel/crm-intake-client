@@ -8,6 +8,7 @@ use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use Symfony\Component\Uid\Ulid;
 
 final class IntakeClient
 {
@@ -15,6 +16,10 @@ final class IntakeClient
 
     /** HTTP status CRM coi là lỗi vĩnh viễn — không retry. */
     private const PERMANENT_STATUSES = [400, 401, 403, 404, 409, 422];
+
+    private const NIL_ULID = '00000000000000000000000000';
+
+    private const MAX_ULID = '7ZZZZZZZZZZZZZZZZZZZZZZZZZ';
 
     private string $baseUrl;
 
@@ -40,6 +45,9 @@ final class IntakeClient
     /**
      * Gửi submission sang CRM. Không ném exception cho lỗi HTTP — trả IntakeResult
      * để caller (hoặc job) quyết định retry.
+     *
+     * Không đi theo redirect: token và dữ liệu khách chỉ được gửi tới đúng
+     * endpoint đã cấu hình.
      */
     public function submit(IntakeSubmission $submission): IntakeResult
     {
@@ -58,6 +66,7 @@ final class IntakeClient
             $response = Http::withToken($this->token)
                 ->withHeaders(['Accept' => 'application/json'])
                 ->timeout($this->timeout)
+                ->withoutRedirecting()
                 ->withBody($body, 'application/json')
                 ->post($this->endpoint());
         } catch (ConnectionException) {
@@ -81,6 +90,18 @@ final class IntakeClient
 
         if ($status === 201 || $status === 200) {
             $identifiers = $this->identifiers($response);
+
+            // Không có submission_ulid hợp lệ thì chưa có gì chứng minh CRM đã
+            // nhận: có thể là proxy, trang bảo trì hoặc sai base_url trả lời thay.
+            if ($identifiers['submission_ulid'] === null) {
+                return new IntakeResult(
+                    IntakeResult::OUTCOME_UNCONFIRMED,
+                    $status,
+                    false,
+                    $reference,
+                    $correlationId
+                );
+            }
 
             return new IntakeResult(
                 $status === 201 ? IntakeResult::OUTCOME_ACCEPTED : IntakeResult::OUTCOME_DUPLICATE,
@@ -116,7 +137,8 @@ final class IntakeClient
             );
         }
 
-        // Status ngoài hợp đồng DA-121: coi là vĩnh viễn để không gửi lặp vô ích.
+        // Status ngoài hợp đồng DA-121, gồm mọi 3xx: coi là vĩnh viễn để không gửi
+        // lặp vô ích. httpStatus giữ đúng status nhận được.
         return new IntakeResult(
             IntakeResult::OUTCOME_REJECTED,
             $status,
@@ -128,7 +150,8 @@ final class IntakeClient
 
     /**
      * Chỉ đọc đúng hai định danh từ body thành công; phần còn lại của body
-     * không được giữ lại.
+     * không được giữ lại. Định danh sai dạng được coi như không có, nên chuỗi lạ
+     * từ phản hồi không lọt vào log hay kết quả.
      *
      * @return array{submission_ulid: ?string, inquiry_ulid: ?string}
      */
@@ -143,13 +166,23 @@ final class IntakeClient
         $data = isset($body['data']) && is_array($body['data']) ? $body['data'] : $body;
 
         return [
-            'submission_ulid' => isset($data['submission_ulid']) && is_string($data['submission_ulid'])
-                ? $data['submission_ulid']
-                : null,
-            'inquiry_ulid' => isset($data['inquiry_ulid']) && is_string($data['inquiry_ulid'])
-                ? $data['inquiry_ulid']
-                : null,
+            'submission_ulid' => $this->ulid($data['submission_ulid'] ?? null),
+            'inquiry_ulid' => $this->ulid($data['inquiry_ulid'] ?? null),
         ];
+    }
+
+    /**
+     * Toàn 0 (NIL) và 7ZZ…Z (MAX) đúng dạng nhưng không định danh bản ghi nào.
+     *
+     * @param  mixed  $value
+     */
+    private function ulid($value): ?string
+    {
+        if (! is_string($value) || ! Ulid::isValid($value)) {
+            return null;
+        }
+
+        return in_array(strtoupper($value), [self::NIL_ULID, self::MAX_ULID], true) ? null : $value;
     }
 
     /**

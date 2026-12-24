@@ -10,13 +10,23 @@ namespace AsiaKingTravel\CrmIntake;
  */
 final class IntakeResult
 {
-    /** 201 — CRM đã nhận. */
+    /** 201 kèm submission_ulid hợp lệ — CRM đã nhận. */
     public const OUTCOME_ACCEPTED = 'accepted';
 
-    /** 200 — CRM đã nhận trước đó cho cùng external_reference; coi là thành công. */
+    /** 200 kèm submission_ulid hợp lệ — CRM đã nhận trước đó cho cùng external_reference; coi là thành công. */
     public const OUTCOME_DUPLICATE = 'duplicate';
 
-    /** 400/401/403/404/409/422 — lỗi vĩnh viễn, không retry. */
+    /**
+     * 200/201 nhưng không có submission_ulid hợp lệ — không biết CRM đã nhận hay
+     * chưa. Không phải thành công, không tự retry; site phải giữ yêu cầu của khách
+     * để người xử lý rồi gửi lại đúng payload đã lưu.
+     */
+    public const OUTCOME_UNCONFIRMED = 'unconfirmed';
+
+    /**
+     * 400/401/403/404/409/422, mọi 3xx (không đi theo redirect) và status ngoài
+     * hợp đồng — không tự retry. Xem httpStatus để biết nguyên nhân.
+     */
     public const OUTCOME_REJECTED = 'rejected';
 
     /** 429 hoặc 5xx — lỗi tạm thời, nên retry. */
@@ -33,6 +43,10 @@ final class IntakeResult
 
     public ?string $inquiryUlid;
 
+    /**
+     * Bộ mã có nên tự gửi lại hay không. false KHÔNG có nghĩa là được bỏ yêu cầu
+     * của khách.
+     */
     public bool $retryable;
 
     /** Số giây lấy từ header Retry-After (nếu CRM có gửi). */

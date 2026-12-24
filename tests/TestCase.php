@@ -20,6 +20,10 @@ abstract class TestCase extends Orchestra
 
     public const CONTENT = 'Tôi muốn đặt tour Hạ Long 3 ngày cho 4 người vào tháng 12.';
 
+    public const SUBMISSION_ULID = '01K63V8Q9R7YB1C2D3E4F5G6H7';
+
+    public const INQUIRY_ULID = '01K63V8Q9R7YB1C2D3E4F5G6H8';
+
     public const BASE_URL = 'https://crm-stage.asiakingtravel.com';
 
     public const ENDPOINT = self::BASE_URL.'/api/v1/crm/intake-submissions';
