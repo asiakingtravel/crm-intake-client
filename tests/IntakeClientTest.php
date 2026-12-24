@@ -21,8 +21,8 @@ class IntakeClientTest extends TestCase
     {
         Http::fake([
             '*' => Http::response([
-                'submission_ulid' => '01JBSUBMISSION0000000000AA',
-                'inquiry_ulid' => '01JBINQUIRY0000000000000BB',
+                'submission_ulid' => self::SUBMISSION_ULID,
+                'inquiry_ulid' => self::INQUIRY_ULID,
             ], 201),
         ]);
 
@@ -30,8 +30,8 @@ class IntakeClientTest extends TestCase
 
         $this->assertSame(IntakeResult::OUTCOME_ACCEPTED, $result->outcome);
         $this->assertSame(201, $result->httpStatus);
-        $this->assertSame('01JBSUBMISSION0000000000AA', $result->submissionUlid);
-        $this->assertSame('01JBINQUIRY0000000000000BB', $result->inquiryUlid);
+        $this->assertSame(self::SUBMISSION_ULID, $result->submissionUlid);
+        $this->assertSame(self::INQUIRY_ULID, $result->inquiryUlid);
         $this->assertFalse($result->retryable);
         $this->assertTrue($result->successful());
     }
@@ -41,24 +41,24 @@ class IntakeClientTest extends TestCase
         Http::fake([
             '*' => Http::response([
                 'data' => [
-                    'submission_ulid' => '01JBSUBMISSION0000000000AA',
-                    'inquiry_ulid' => '01JBINQUIRY0000000000000BB',
+                    'submission_ulid' => self::SUBMISSION_ULID,
+                    'inquiry_ulid' => self::INQUIRY_ULID,
                 ],
             ], 201),
         ]);
 
         $result = $this->client()->submit($this->submission());
 
-        $this->assertSame('01JBSUBMISSION0000000000AA', $result->submissionUlid);
-        $this->assertSame('01JBINQUIRY0000000000000BB', $result->inquiryUlid);
+        $this->assertSame(self::SUBMISSION_ULID, $result->submissionUlid);
+        $this->assertSame(self::INQUIRY_ULID, $result->inquiryUlid);
     }
 
     public function test_200_duplicate_counts_as_success(): void
     {
         Http::fake([
             '*' => Http::response([
-                'submission_ulid' => '01JBSUBMISSION0000000000AA',
-                'inquiry_ulid' => '01JBINQUIRY0000000000000BB',
+                'submission_ulid' => self::SUBMISSION_ULID,
+                'inquiry_ulid' => self::INQUIRY_ULID,
             ], 200),
         ]);
 
@@ -69,7 +69,7 @@ class IntakeClientTest extends TestCase
         $this->assertTrue($result->successful());
         $this->assertTrue($result->isDuplicate());
         $this->assertFalse($result->retryable);
-        $this->assertSame('01JBSUBMISSION0000000000AA', $result->submissionUlid);
+        $this->assertSame(self::SUBMISSION_ULID, $result->submissionUlid);
     }
 
     public function test_401_is_permanent(): void

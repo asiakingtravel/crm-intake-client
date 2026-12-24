@@ -13,8 +13,10 @@ use Illuminate\Queue\InteractsWithQueue;
 /**
  * Gửi submission sang CRM ở background.
  *
- * Retry CHỈ khi 429 / 5xx / timeout. Lỗi vĩnh viễn (400/401/403/404/409/422)
- * làm job fail ngay, không gửi lại. Payload đã đóng băng lúc tạo submission nên
+ * Retry CHỈ khi 429 / 5xx / timeout. Lỗi vĩnh viễn (400/401/403/404/409/422),
+ * redirect (3xx) và 200/201 không kèm submission_ulid hợp lệ làm job fail ngay
+ * với IntakeRejected, không tự gửi lại; job nằm ở failed_jobs để người xử lý rồi
+ * chạy queue:retry. Payload đã đóng băng lúc tạo submission nên
  * mọi lần gửi lại là byte-identical.
  */
 class SendIntakeSubmission implements ShouldQueue

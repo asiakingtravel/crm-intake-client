@@ -99,10 +99,10 @@ use AsiaKingTravel\CrmIntake\IntakeClient;
 
 $result = app(IntakeClient::class)->submit($submission);
 
-$result->successful();        // 201 accepted hoặc 200 duplicate
-$result->outcome;             // accepted | duplicate | rejected | unavailable | timeout
-$result->httpStatus;          // 201, 200, 422, 429, 500, … (null khi timeout)
-$result->submissionUlid;      // chỉ có khi 200/201
+$result->successful();        // 201 accepted hoặc 200 duplicate, có submission_ulid hợp lệ
+$result->outcome;             // accepted | duplicate | unconfirmed | rejected | unavailable | timeout
+$result->httpStatus;          // 201, 200, 307, 422, 429, 500, … (chỉ null khi timeout)
+$result->submissionUlid;      // chỉ có khi accepted / duplicate
 $result->inquiryUlid;
 $result->retryable;           // true với 429 / 5xx / timeout
 $result->retryAfter;          // giây, lấy từ header Retry-After (nếu có)
@@ -114,7 +114,9 @@ $result->externalReference;   // ULID website tự sinh cho lượt gửi này
 | HTTP | outcome | retry |
 | --- | --- | --- |
 | 201 | `accepted` (có `submission_ulid`, `inquiry_ulid`) | không |
-| 200 | `duplicate` — coi là thành công | không |
+| 200 | `duplicate` (có `submission_ulid`) — coi là thành công | không |
+| 200, 201 không có `submission_ulid` hợp lệ | `unconfirmed` — **không** phải thành công | **không** (job fail ngay với `IntakeRejected`) |
+| 301, 302, 303, 307, 308 và 3xx khác | `rejected`, `httpStatus` giữ đúng status — **không đi theo redirect** | **không** (job fail ngay với `IntakeRejected`) |
 | 400, 401, 403, 404, 409, 422 | `rejected` | **không** (job fail ngay với `IntakeRejected`) |
 | 429 | `unavailable` | có, tôn trọng `Retry-After` |
 | 5xx | `unavailable` | có |
@@ -122,6 +124,50 @@ $result->externalReference;   // ULID website tự sinh cho lượt gửi này
 
 `SendIntakeSubmission`: tối đa **5 lần**, backoff tăng dần `10 → 30 → 90 → 300` giây, và dùng
 `Retry-After` nếu CRM gửi kèm.
+
+## Khi lượt gửi không thành công
+
+`retryable = false` chỉ có nghĩa là **bộ mã không tự gửi lại**. Nó không có nghĩa là được bỏ yêu cầu
+của khách. Với `rejected` (gồm mọi 3xx) và `unconfirmed`, site phải:
+
+1. **giữ** yêu cầu của khách;
+2. **báo lỗi** cho người vận hành;
+3. **gửi lại** sau khi có người xử lý nguyên nhân (sai `CRM_INTAKE_BASE_URL`, proxy hoặc trang bảo trì
+   trả lời thay CRM, token sai, …).
+
+**Lưu payload đã gửi và gửi lại đúng nguyên payload đó, không tạo thời điểm nhận (`received_at`) mới;
+nội dung khác thì bị từ chối `409`.** Gửi lại đúng payload là an toàn: nếu CRM đã nhận từ lần trước,
+CRM trả `200` và outcome là `duplicate`, không tạo yêu cầu thứ hai.
+
+- **Dùng queue:** `php artisan queue:retry <id>` gửi lại đúng payload đã đóng băng, nhưng chỉ dùng được
+  khi site có **đủ hai điều**:
+  1. queue connection chạy nền (ví dụ `database`, `redis`), không phải `sync`;
+  2. nơi lưu job hỏng đã bật và tồn tại, ví dụ `QUEUE_FAILED_DRIVER=database-uuids` cùng bảng
+     `failed_jobs`. Giá trị `null` làm **mất** job hỏng.
+
+  Kiểm trên môi trường thật trước khi dựa vào nó: cho một job thử hỏng rồi thấy nó trong
+  `php artisan queue:failed`. Chưa đủ hai điều thì site phải tự lưu payload **trước** khi gửi, như ở mục
+  dưới. Đừng xoá job hỏng trước khi gửi lại được.
+- **Gọi `submit()` trực tiếp:** lưu `serialize($submission)` **trước** khi gửi; lúc gửi lại thì
+  `unserialize()` rồi `submit()`. Đừng dựng submission mới từ form. Chuỗi này chứa dữ liệu khách nên
+  phải bảo vệ như chính dữ liệu đó.
+
+## Thay đổi ở v0.1.3
+
+- **Không đi theo redirect.** Trước đây client gửi tiếp tới địa chỉ trong `Location`. Nay mọi 3xx là
+  `rejected`, `retryable = false`, `httpStatus` giữ đúng status.
+- **Outcome mới `unconfirmed`** (`IntakeResult::OUTCOME_UNCONFIRMED`): `200`/`201` mà body không phải
+  JSON, hoặc `submission_ulid` thiếu, rỗng hay sai dạng. Trước đây các ca này bị tính là thành công.
+- `SendIntakeSubmission` fail với `IntakeRejected` ở cả hai ca trên.
+- `200`/`201` có `submission_ulid` hợp lệ: vẫn là thành công. `inquiry_ulid` sai dạng nay là `null`.
+
+Site cần làm khi nâng cấp:
+
+- `match ($result->outcome)` phải có nhánh `unconfirmed` (hoặc `default`), nếu không PHP ném
+  `UnhandledMatchError`.
+- Cột hoặc enum lưu outcome phải nhận giá trị `unconfirmed`.
+- Test giả phản hồi `200`/`201` phải trả `submission_ulid` là ULID hợp lệ.
+- `CRM_INTAKE_BASE_URL` phải là địa chỉ cuối cùng, không phải địa chỉ chuyển hướng.
 
 ## Envelope gửi đi
 

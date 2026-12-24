@@ -24,7 +24,7 @@ class SendIntakeSubmissionJobTest extends TestCase
 
     public function test_a_successful_submission_is_not_released(): void
     {
-        Http::fake(['*' => Http::response(['submission_ulid' => '01JBSUBMISSION0000000000AA'], 201)]);
+        Http::fake(['*' => Http::response(['submission_ulid' => self::SUBMISSION_ULID], 201)]);
 
         $queueJob = $this->queueJob(1);
         $queueJob->shouldNotReceive('release');
@@ -35,7 +35,7 @@ class SendIntakeSubmissionJobTest extends TestCase
 
     public function test_a_duplicate_is_not_released(): void
     {
-        Http::fake(['*' => Http::response([], 200)]);
+        Http::fake(['*' => Http::response(['submission_ulid' => self::SUBMISSION_ULID], 200)]);
 
         $queueJob = $this->queueJob(1);
         $queueJob->shouldNotReceive('release');
@@ -110,7 +110,7 @@ class SendIntakeSubmissionJobTest extends TestCase
         Http::fake([
             '*' => Http::sequence()
                 ->push('boom', 500)
-                ->push(['submission_ulid' => '01JBSUBMISSION0000000000AA'], 201),
+                ->push(['submission_ulid' => self::SUBMISSION_ULID], 201),
         ]);
 
         $first = $this->queueJob(1);
